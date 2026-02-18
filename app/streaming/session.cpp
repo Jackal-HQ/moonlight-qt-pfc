@@ -41,6 +41,13 @@
 #include <QCursor>
 #include <QScreen>
 
+#include <QNetworkAccessManager>
+#include <QNetworkRequest>
+#include <QNetworkReply>
+#include <QJsonObject>
+#include <QJsonDocument>
+#include <QUrl>
+
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QQuickOpenGLUtils>
 #endif
@@ -1621,6 +1628,8 @@ bool Session::startConnectionAsync()
     }
 
     QByteArray hostnameStr = m_Computer->activeAddress.address().toUtf8();
+    qputenv("MOONLIGHT_HOST_IP", hostnameStr);
+    qInfo() << "[Telemetry] Host IP set to:" << hostnameStr;
     QByteArray siAppVersion = m_Computer->appVersion.toUtf8();
 
     SERVER_INFORMATION hostInfo;

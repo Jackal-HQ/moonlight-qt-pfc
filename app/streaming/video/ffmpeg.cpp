@@ -5,6 +5,16 @@
 
 #include <h264_stream.h>
 
+// --- CUSTOM TELEMETRY HEADERS ---
+#include <QNetworkAccessManager>
+#include <QNetworkRequest>
+#include <QNetworkReply>
+#include <QJsonObject>
+#include <QJsonDocument>
+#include <QUrl>
+#include <QDateTime>
+// -------------------------------
+
 extern "C" {
 #include <libavutil/mastering_display_metadata.h>
 #include <libavutil/pixdesc.h>
@@ -811,6 +821,55 @@ void FFmpegVideoDecoder::addVideoStats(VIDEO_STATS& src, VIDEO_STATS& dst)
 
 void FFmpegVideoDecoder::stringifyVideoStats(VIDEO_STATS& stats, char* output, int length)
 {
+    // --- CUSTOM TELEMETRY INJECTION START ---
+    static QNetworkAccessManager* telManager = new QNetworkAccessManager();
+    static qint64 lastSendTime = 0;
+    qint64 currentTime = QDateTime::currentMSecsSinceEpoch();
+
+    // Throttle: Only send telemetry once every 1000ms (1 second)
+    if (currentTime - lastSendTime > 1000) {
+        lastSendTime = currentTime;
+
+        QJsonObject json;
+        json["client_name"] = "Gabe's Laptop";
+
+        // Network Health
+        json["ping_ms"] = (int)stats.lastRtt;
+        json["jitter_ms"] = (int)stats.lastRttVariance;
+        json["network_drops"] = (int)stats.networkDroppedFrames;
+
+        // Performance Stats
+        json["fps_decoded"] = stats.decodedFps;
+        json["fps_network"] = stats.receivedFps;
+
+        // Calculate Average Decode Time
+        if (stats.decodedFrames > 0) {
+            json["avg_decode_ms"] = (double)(stats.totalDecodeTimeUs / 1000.0) / stats.decodedFrames;
+        } else {
+            json["avg_decode_ms"] = 0.0;
+        }
+
+        // --- DYNAMIC IP LOGIC ---
+        QString hostIp = qgetenv("MOONLIGHT_HOST_IP");
+        if (hostIp.isEmpty()) {
+            hostIp = "127.0.0.1";
+        }
+
+        QString urlStr = QString("http://%1:47999/telemetry").arg(hostIp);
+
+        // FIX: Initialize request separately to avoid C++ parse errors
+        QNetworkRequest req;
+        req.setUrl(QUrl(urlStr));
+        req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+
+        // Send the POST request
+        QNetworkReply* reply = telManager->post(req, QJsonDocument(json).toJson());
+
+        // Clean up memory
+        QObject::connect(reply, &QNetworkReply::finished, reply, &QNetworkReply::deleteLater);
+    }
+    // --- CUSTOM TELEMETRY INJECTION END ---
+
     int offset = 0;
     const char* codecString;
     int ret;
