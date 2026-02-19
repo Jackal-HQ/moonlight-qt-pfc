@@ -8,6 +8,8 @@
 #include "decoder.h"
 #include "ffmpeg-renderers/renderer.h"
 #include "ffmpeg-renderers/pacer/pacer.h"
+#include "telemetry.h"
+
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -59,13 +61,13 @@ private:
     bool createFrontendRenderer(PDECODER_PARAMETERS params, bool useAlternateFrontend);
 
     static
-    bool isDecoderMatchForParams(const AVCodec *decoder, PDECODER_PARAMETERS params);
+        bool isDecoderMatchForParams(const AVCodec *decoder, PDECODER_PARAMETERS params);
 
     static
-    bool isZeroCopyFormat(AVPixelFormat format);
+        bool isZeroCopyFormat(AVPixelFormat format);
 
     static
-    int getAVCodecCapabilities(const AVCodec *codec);
+        int getAVCodecCapabilities(const AVCodec *codec);
 
     bool tryInitializeHwAccelDecoder(PDECODER_PARAMETERS params,
                                      int pass,
@@ -97,8 +99,8 @@ private:
     void writeBuffer(PLENTRY entry, int& offset);
 
     static
-    enum AVPixelFormat ffGetFormat(AVCodecContext* context,
-                                   const enum AVPixelFormat* pixFmts);
+        enum AVPixelFormat ffGetFormat(AVCodecContext* context,
+                                       const enum AVPixelFormat* pixFmts);
 
     void decoderThreadProc();
 
@@ -146,5 +148,6 @@ private:
     static const uint8_t k_HEVCRExt10_444TestFrame[];
     static const uint8_t k_AV1High8_444TestFrame[];
     static const uint8_t k_AV1High10_444TestFrame[];
+    TelemetryWorker* m_TelemetryWorker;
 
 };

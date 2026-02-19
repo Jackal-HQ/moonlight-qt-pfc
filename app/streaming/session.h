@@ -98,6 +98,9 @@ class Session : public QObject
     friend class AsyncConnectionStartThread;
 
 public:
+
+    NvComputer* getComputer() const { return m_Computer; }
+
     explicit Session(NvComputer* computer, NvApp& app, StreamingPreferences *preferences = nullptr);
     virtual ~Session();
 

@@ -7,13 +7,17 @@
 
 // --- CUSTOM TELEMETRY HEADERS ---
 #include <QNetworkAccessManager>
+#include <QNetworkInterface>
 #include <QNetworkRequest>
 #include <QNetworkReply>
 #include <QJsonObject>
 #include <QJsonDocument>
 #include <QUrl>
 #include <QDateTime>
-// -------------------------------
+#include <QCoreApplication>
+#include "telemetry.h"
+#include <QAbstractSocket>
+#include <QHostAddress>
 
 extern "C" {
 #include <libavutil/mastering_display_metadata.h>
@@ -250,9 +254,22 @@ FFmpegVideoDecoder::FFmpegVideoDecoder(bool testOnly)
 {
     SDL_zero(m_ActiveWndVideoStats);
     SDL_zero(m_LastWndVideoStats);
-    SDL_zero(m_GlobalVideoStats);
-
+    SDL_zero(m_GlobalVideoStats);    
     SDL_AtomicSet(&m_DecoderThreadShouldQuit, 0);
+
+    // --- TELEMETRY INIT START ---
+    m_TelemetryWorker = new TelemetryWorker();
+
+    // Now this will work because we added the getter!
+    // if (Session::get() && Session::get()->getComputer()) {
+    //     QString hostIp = Session::get()->getComputer()->activeAddress.toString();
+    //     m_TelemetryWorker->setHostAddress(hostIp);
+    //     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Telemetry: Host IP set to %s", qPrintable(hostIp));
+    // } else {
+    //     SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Telemetry: Could not resolve host address from Session");
+    // }
+    m_TelemetryWorker->setHostAddress("192.168.1.40");
+    // ------------------------
 }
 
 FFmpegVideoDecoder::~FFmpegVideoDecoder()
@@ -266,6 +283,13 @@ FFmpegVideoDecoder::~FFmpegVideoDecoder()
     av_log_set_level(AV_LOG_INFO);
 
     av_packet_free(&m_Pkt);
+
+    // ------------------------
+    if (m_TelemetryWorker) {
+        m_TelemetryWorker->deleteLater();
+        m_TelemetryWorker = nullptr;
+    }
+    // ------------------------
 }
 
 IFFmpegRenderer* FFmpegVideoDecoder::getBackendRenderer()
@@ -821,54 +845,6 @@ void FFmpegVideoDecoder::addVideoStats(VIDEO_STATS& src, VIDEO_STATS& dst)
 
 void FFmpegVideoDecoder::stringifyVideoStats(VIDEO_STATS& stats, char* output, int length)
 {
-    // --- CUSTOM TELEMETRY INJECTION START ---
-    static QNetworkAccessManager* telManager = new QNetworkAccessManager();
-    static qint64 lastSendTime = 0;
-    qint64 currentTime = QDateTime::currentMSecsSinceEpoch();
-
-    // Throttle: Only send telemetry once every 1000ms (1 second)
-    if (currentTime - lastSendTime > 1000) {
-        lastSendTime = currentTime;
-
-        QJsonObject json;
-        json["client_name"] = "Gabe's Laptop";
-
-        // Network Health
-        json["ping_ms"] = (int)stats.lastRtt;
-        json["jitter_ms"] = (int)stats.lastRttVariance;
-        json["network_drops"] = (int)stats.networkDroppedFrames;
-
-        // Performance Stats
-        json["fps_decoded"] = stats.decodedFps;
-        json["fps_network"] = stats.receivedFps;
-
-        // Calculate Average Decode Time
-        if (stats.decodedFrames > 0) {
-            json["avg_decode_ms"] = (double)(stats.totalDecodeTimeUs / 1000.0) / stats.decodedFrames;
-        } else {
-            json["avg_decode_ms"] = 0.0;
-        }
-
-        // --- DYNAMIC IP LOGIC ---
-        QString hostIp = qgetenv("MOONLIGHT_HOST_IP");
-        if (hostIp.isEmpty()) {
-            hostIp = "127.0.0.1";
-        }
-
-        QString urlStr = QString("http://%1:47999/telemetry").arg(hostIp);
-
-        // FIX: Initialize request separately to avoid C++ parse errors
-        QNetworkRequest req;
-        req.setUrl(QUrl(urlStr));
-        req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-
-        // Send the POST request
-        QNetworkReply* reply = telManager->post(req, QJsonDocument(json).toJson());
-
-        // Clean up memory
-        QObject::connect(reply, &QNetworkReply::finished, reply, &QNetworkReply::deleteLater);
-    }
-    // --- CUSTOM TELEMETRY INJECTION END ---
 
     int offset = 0;
     const char* codecString;
@@ -1875,6 +1851,7 @@ int FFmpegVideoDecoder::decoderThreadProcThunk(void *context)
 
 void FFmpegVideoDecoder::decoderThreadProc()
 {
+
     while (!SDL_AtomicGet(&m_DecoderThreadShouldQuit)) {
         if (m_FramesIn == m_FramesOut) {
             VIDEO_FRAME_HANDLE handle;
@@ -2052,6 +2029,9 @@ void FFmpegVideoDecoder::decoderThreadProc()
 
 int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
 {
+    if (m_VideoDecoderCtx == nullptr) {
+        return DR_NEED_IDR;
+    }
     PLENTRY entry = du->bufferList;
     int err;
 
@@ -2094,6 +2074,59 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
 
         // Move this window into the last window slot and clear it for next window
         SDL_memcpy(&m_LastWndVideoStats, &m_ActiveWndVideoStats, sizeof(m_ActiveWndVideoStats));
+
+        // --- TELEMETRY SEND LOGIC ---
+        if (m_TelemetryWorker) {
+            QVariantMap stats;
+
+            // 1. Client Identity
+            QString clientIp = "Unknown";
+            const QHostAddress &localhost = QHostAddress(QHostAddress::LocalHost);
+            for (const QHostAddress &address : QNetworkInterface::allAddresses()) {
+                if (address.protocol() == QAbstractSocket::IPv4Protocol && address != localhost) {
+                    QString ipStr = address.toString();
+                    if (ipStr.startsWith("100.") || ipStr.startsWith("169.254.")) continue;
+                    clientIp = ipStr;
+                    break;
+                }
+            }
+            stats["client_name"] = clientIp;
+
+            // 2. Network & Jitter Stats
+            stats["ping_ms"] = (int)m_LastWndVideoStats.lastRtt;
+            stats["jitter_ms"] = (int)m_LastWndVideoStats.lastRttVariance;
+            stats["network_drops"] = (int)m_LastWndVideoStats.networkDroppedFrames;
+            stats["bitrate_mbps"] = m_BwTracker.GetAverageMbps();
+
+            // 3. Performance Timings
+            double avgDecode = 0.0;
+            if (m_LastWndVideoStats.decodedFrames > 0) {
+                avgDecode = (double)(m_LastWndVideoStats.totalDecodeTimeUs / 1000.0) / m_LastWndVideoStats.decodedFrames;
+            }
+            stats["avg_decode_ms"] = avgDecode;
+
+            double avgRender = 0.0;
+            if (m_LastWndVideoStats.renderedFrames > 0) {
+                avgRender = (double)(m_LastWndVideoStats.totalRenderTimeUs / 1000.0) / m_LastWndVideoStats.renderedFrames;
+            }
+            stats["avg_render_ms"] = avgRender;
+
+            // 4. Stream Details
+            stats["fps"] = (int)m_LastWndVideoStats.renderedFrames;
+            if (m_VideoDecoderCtx != nullptr) {
+                stats["width"] = m_VideoDecoderCtx->width;
+                stats["height"] = m_VideoDecoderCtx->height;
+            } else {
+                stats["width"] = m_OriginalVideoWidth;
+                stats["height"] = m_OriginalVideoHeight;
+            }
+
+            QMetaObject::invokeMethod(m_TelemetryWorker, "sendTelemetry",
+                                      Qt::QueuedConnection,
+                                      Q_ARG(QVariantMap, stats));
+        }
+        // --- END TELEMETRY SEND LOGIC ---
+
         SDL_zero(m_ActiveWndVideoStats);
         m_ActiveWndVideoStats.measurementStartUs = LiGetMicroseconds();
     }
@@ -2177,4 +2210,3 @@ void FFmpegVideoDecoder::renderFrameOnMainThread()
 {
     m_Pacer->renderOnMainThread();
 }
-
