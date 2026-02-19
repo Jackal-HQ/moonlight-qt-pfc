@@ -259,17 +259,6 @@ FFmpegVideoDecoder::FFmpegVideoDecoder(bool testOnly)
 
     // --- TELEMETRY INIT START ---
     m_TelemetryWorker = new TelemetryWorker();
-
-    // Now this will work because we added the getter!
-    // if (Session::get() && Session::get()->getComputer()) {
-    //     QString hostIp = Session::get()->getComputer()->activeAddress.toString();
-    //     m_TelemetryWorker->setHostAddress(hostIp);
-    //     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Telemetry: Host IP set to %s", qPrintable(hostIp));
-    // } else {
-    //     SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Telemetry: Could not resolve host address from Session");
-    // }
-    m_TelemetryWorker->setHostAddress("192.168.1.40");
-    // ------------------------
 }
 
 FFmpegVideoDecoder::~FFmpegVideoDecoder()
@@ -1655,6 +1644,26 @@ bool FFmpegVideoDecoder::tryInitializeNonHwAccelDecoder(PDECODER_PARAMETERS para
 
 bool FFmpegVideoDecoder::initialize(PDECODER_PARAMETERS params)
 {
+    // Inside FFmpegVideoDecoder constructor or initialization block
+    m_TelemetryWorker = new TelemetryWorker();
+
+    // Access the active computer's address from the current session
+    if (Session::get() && Session::get()->getComputer()) {
+        // Get the address as a string ()
+        QString hostIp = Session::get()->getComputer()->activeAddress.address();
+
+        // Set the resolved IP on your telemetry worker
+        m_TelemetryWorker->setHostAddress(hostIp);
+
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Telemetry: Dynamically resolved Host IP: %s",
+                    qPrintable(hostIp));
+    } else {
+        // Fallback if session/computer is not yet available
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                    "Telemetry: Could not resolve host address, using fallback");
+        m_TelemetryWorker->setHostAddress("127.0.0.1");
+    }
     // Increase log level until the first frame is decoded
     av_log_set_level(AV_LOG_DEBUG);
 
@@ -2093,9 +2102,23 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
             stats["client_name"] = clientIp;
 
             // 2. Network & Jitter Stats
-            stats["ping_ms"] = (int)m_LastWndVideoStats.lastRtt;
-            stats["jitter_ms"] = (int)m_LastWndVideoStats.lastRttVariance;
-            stats["network_drops"] = (int)m_LastWndVideoStats.networkDroppedFrames;
+            // We force a refresh of the active window stats to ensure Ping isn't 0
+            stats["ping_ms"] = (int)m_ActiveWndVideoStats.lastRtt;
+            stats["jitter_ms"] = (int)m_ActiveWndVideoStats.lastRttVariance;
+
+            // EMERGENCY FALLBACK: If Active is 0, check Last Window
+            if (stats["ping_ms"].toInt() == 0) {
+                stats["ping_ms"] = (int)m_LastWndVideoStats.lastRtt;
+                stats["jitter_ms"] = (int)m_LastWndVideoStats.lastRttVariance;
+            }
+
+            // GLOBAL FALLBACK: If both are 0, the C-core isn't pushing to the decoder
+            // We can try to pull from the Global stats object if available
+            if (stats["ping_ms"].toInt() == 0) {
+                stats["ping_ms"] = (int)m_GlobalVideoStats.lastRtt;
+            }
+
+            stats["network_drops"] = (int)m_GlobalVideoStats.networkDroppedFrames;
             stats["bitrate_mbps"] = m_BwTracker.GetAverageMbps();
 
             // 3. Performance Timings
