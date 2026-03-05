@@ -1,4 +1,4 @@
-#include <QGuiApplication>
+#include <QApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QIcon>
@@ -600,8 +600,8 @@ int main(int argc, char *argv[])
     // because this API must be called before the first swapchain (which Qt will
     // create when the window is displayed). This is supported on Win11 22H2+.
     auto fnDXGIDisableVBlankVirtualization =
-        (decltype(DXGIDisableVBlankVirtualization)*)GetProcAddress(GetModuleHandleW(L"dxgi.dll"),
-                                                                   "DXGIDisableVBlankVirtualization");
+        (HRESULT(WINAPI*)())GetProcAddress(GetModuleHandleW(L"dxgi.dll"),
+                                             "DXGIDisableVBlankVirtualization");
     if (fnDXGIDisableVBlankVirtualization) {
         fnDXGIDisableVBlankVirtualization();
     }
@@ -730,7 +730,7 @@ int main(int argc, char *argv[])
     // incorrect objects, so we don't need additional expensive parameter checks.
     SDL_SetHint("SDL_INVALID_PARAM_CHECKS", "1");
 
-    QGuiApplication app(argc, argv);
+    QApplication app(argc, argv);
 
 #ifdef Q_OS_UNIX
     // Register signal handlers to arbitrate between SDL and Qt.

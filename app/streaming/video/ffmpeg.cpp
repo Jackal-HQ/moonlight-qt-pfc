@@ -76,7 +76,7 @@ extern "C" {
 bool FFmpegVideoDecoder::isHardwareAccelerated()
 {
     return m_HwDecodeCfg != nullptr ||
-            (getAVCodecCapabilities(m_VideoDecoderCtx->codec) & AV_CODEC_CAP_HARDWARE) != 0;
+           (getAVCodecCapabilities(m_VideoDecoderCtx->codec) & AV_CODEC_CAP_HARDWARE) != 0;
 }
 
 bool FFmpegVideoDecoder::isAlwaysFullScreen()
@@ -222,7 +222,7 @@ enum AVPixelFormat FFmpegVideoDecoder::ffGetFormat(AVCodecContext* context,
     if (decoder->m_HwDecodeCfg == nullptr && decoder->m_RequiredPixelFormat == AV_PIX_FMT_NONE) {
         for (p = pixFmts; *p != AV_PIX_FMT_NONE; p++) {
             if (decoder->m_FrontendRenderer->isPixelFormatSupported(decoder->m_VideoFormat, *p) &&
-                    decoder->m_BackendRenderer->prepareDecoderContextInGetFormat(context, *p)) {
+                decoder->m_BackendRenderer->prepareDecoderContextInGetFormat(context, *p)) {
                 return *p;
             }
         }
@@ -233,32 +233,32 @@ enum AVPixelFormat FFmpegVideoDecoder::ffGetFormat(AVCodecContext* context,
 
 FFmpegVideoDecoder::FFmpegVideoDecoder(bool testOnly)
     : m_Pkt(av_packet_alloc()),
-      m_VideoDecoderCtx(nullptr),
-      m_RequiredPixelFormat(AV_PIX_FMT_NONE),
-      m_DecodeBuffer(1024 * 1024, 0),
-      m_HwDecodeCfg(nullptr),
-      m_BackendRenderer(nullptr),
-      m_FrontendRenderer(nullptr),
-      m_ConsecutiveFailedDecodes(0),
-      m_Pacer(nullptr),
-      m_BwTracker(10, 250),
-      m_FramesIn(0),
-      m_FramesOut(0),
-      m_LastFrameNumber(0),
-      m_StreamFps(0),
-      m_VideoFormat(0),
-      m_NeedsSpsFixup(false),
-      m_TestOnly(testOnly),
-      m_CurrentTestMode(TestMode::TestFrameOnly),
-      m_DecoderThread(nullptr)
+    m_VideoDecoderCtx(nullptr),
+    m_RequiredPixelFormat(AV_PIX_FMT_NONE),
+    m_DecodeBuffer(1024 * 1024, 0),
+    m_HwDecodeCfg(nullptr),
+    m_BackendRenderer(nullptr),
+    m_FrontendRenderer(nullptr),
+    m_ConsecutiveFailedDecodes(0),
+    m_Pacer(nullptr),
+    m_BwTracker(10, 250),
+    m_FramesIn(0),
+    m_FramesOut(0),
+    m_LastFrameNumber(0),
+    m_StreamFps(0),
+    m_VideoFormat(0),
+    m_NeedsSpsFixup(false),
+    m_TestOnly(testOnly),
+    m_CurrentTestMode(TestMode::TestFrameOnly),
+    m_DecoderThread(nullptr)
 {
     SDL_zero(m_ActiveWndVideoStats);
     SDL_zero(m_LastWndVideoStats);
-    SDL_zero(m_GlobalVideoStats);    
+    SDL_zero(m_GlobalVideoStats);
     SDL_AtomicSet(&m_DecoderThreadShouldQuit, 0);
 
-    // --- TELEMETRY INIT START ---
-    m_TelemetryWorker = new TelemetryWorker();
+    // TelemetryWorker is created in initialize() once the host IP is known
+    m_TelemetryWorker = nullptr;
 }
 
 FFmpegVideoDecoder::~FFmpegVideoDecoder()
@@ -336,7 +336,7 @@ void FFmpegVideoDecoder::reset()
 bool FFmpegVideoDecoder::initializeRendererInternal(IFFmpegRenderer* renderer, PDECODER_PARAMETERS params)
 {
     if (renderer->getRendererType() != IFFmpegRenderer::RendererType::Unknown &&
-            m_FailedRenderers.find(renderer->getRendererType()) != m_FailedRenderers.end()) {
+        m_FailedRenderers.find(renderer->getRendererType()) != m_FailedRenderers.end()) {
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                     "Skipping '%s' due to prior failure",
                     renderer->getRendererName());
@@ -577,7 +577,7 @@ bool FFmpegVideoDecoder::completeInitialization(const AVCodec* decoder, enum AVP
     // See #1511.
     if (m_HwDecodeCfg == nullptr) {
         m_VideoDecoderCtx->pix_fmt = (requiredFormat != AV_PIX_FMT_NONE) ?
-            requiredFormat : m_FrontendRenderer->getPreferredPixelFormat(params->videoFormat);
+                                         requiredFormat : m_FrontendRenderer->getPreferredPixelFormat(params->videoFormat);
     }
 
     AVDictionary* options = nullptr;
@@ -744,7 +744,7 @@ bool FFmpegVideoDecoder::completeInitialization(const AVCodec* decoder, enum AVP
 
     if (testMode != TestMode::TestFrameOnly) {
         if ((params->videoFormat & VIDEO_FORMAT_MASK_H264) &&
-                !(m_BackendRenderer->getDecoderCapabilities() & CAPABILITY_REFERENCE_FRAME_INVALIDATION_AVC)) {
+            !(m_BackendRenderer->getDecoderCapabilities() & CAPABILITY_REFERENCE_FRAME_INVALIDATION_AVC)) {
             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                         "Using H.264 SPS fixup");
             m_NeedsSpsFixup = true;
@@ -1217,7 +1217,7 @@ bool FFmpegVideoDecoder::tryInitializeRenderer(const AVCodec* decoder,
         if (initializeRendererInternal(m_BackendRenderer, &testFrameDecoderParams)) {
             if (completeInitialization(decoder, requiredFormat, &testFrameDecoderParams,
                                        (m_TestOnly || separateTestDecoder) ? TestMode::TestFrameOnly : TestMode::TestFrame,
-                                        i == 0 /* EGL/DRM */)) {
+                                       i == 0 /* EGL/DRM */)) {
                 if (m_TestOnly) {
                     // This decoder is only for testing capabilities, so don't bother
                     // creating a usable renderer
@@ -1273,39 +1273,39 @@ bool FFmpegVideoDecoder::tryInitializeRenderer(const AVCodec* decoder,
 }
 
 #define TRY_PREFERRED_PIXEL_FORMAT(RENDERER_TYPE) \
-    { \
+{ \
         RENDERER_TYPE renderer; \
         if (renderer.getPreferredPixelFormat(params->videoFormat) == decoder_pix_fmts[i]) { \
             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, \
                         "Trying " #RENDERER_TYPE " for codec %s due to preferred pixel format: 0x%x", \
-                        decoder->name, decoder_pix_fmts[i]); \
+                                                                                                      decoder->name, decoder_pix_fmts[i]); \
             if (tryInitializeRenderer(decoder, decoder_pix_fmts[i], params, nullptr, nullptr, \
                                       []() -> IFFmpegRenderer* { return new RENDERER_TYPE(); })) { \
                 SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, \
                             "Chose " #RENDERER_TYPE " for codec %s due to preferred pixel format: 0x%x", \
-                            decoder->name, decoder_pix_fmts[i]); \
+                                                                                                         decoder->name, decoder_pix_fmts[i]); \
                 return true; \
-            } \
         } \
-    }
+    } \
+}
 
 #define TRY_SUPPORTED_NON_PREFERRED_PIXEL_FORMAT(RENDERER_TYPE) \
-    { \
+{ \
         RENDERER_TYPE renderer; \
         if (decoder_pix_fmts[i] != renderer.getPreferredPixelFormat(params->videoFormat) && \
-            renderer.isPixelFormatSupported(params->videoFormat, decoder_pix_fmts[i])) { \
+                                                                                            renderer.isPixelFormatSupported(params->videoFormat, decoder_pix_fmts[i])) { \
             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, \
                         "Trying " #RENDERER_TYPE " for codec %s due to compatible pixel format: 0x%x", \
-                        decoder->name, decoder_pix_fmts[i]); \
+                                                                                                       decoder->name, decoder_pix_fmts[i]); \
             if (tryInitializeRenderer(decoder, decoder_pix_fmts[i], params, nullptr, nullptr, \
                                       []() -> IFFmpegRenderer* { return new RENDERER_TYPE(); })) { \
                 SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, \
                             "Chose " #RENDERER_TYPE " for codec %s due to compatible pixel format: 0x%x", \
-                            decoder->name, decoder_pix_fmts[i]); \
+                                                                                                          decoder->name, decoder_pix_fmts[i]); \
                 return true; \
-            } \
         } \
-    }
+    } \
+}
 
 bool FFmpegVideoDecoder::tryInitializeRendererForUnknownDecoder(const AVCodec* decoder,
                                                                 PDECODER_PARAMETERS params,
@@ -1377,14 +1377,14 @@ bool FFmpegVideoDecoder::tryInitializeRendererForUnknownDecoder(const AVCodec* d
 
 #ifdef HAVE_DRM
         if ((glIsSlow || vulkanIsSlow) && tryInitializeRenderer(decoder, AV_PIX_FMT_NONE, params, nullptr, nullptr,
-                                  []() -> IFFmpegRenderer* { return new DrmRenderer(); })) {
+                                                                []() -> IFFmpegRenderer* { return new DrmRenderer(); })) {
             return true;
         }
 #endif
 
 #ifdef HAVE_LIBPLACEBO_VULKAN
         if (!vulkanIsSlow && tryInitializeRenderer(decoder, AV_PIX_FMT_NONE, params, nullptr, nullptr,
-                                  []() -> IFFmpegRenderer* { return new PlVkRenderer(); })) {
+                                                   []() -> IFFmpegRenderer* { return new PlVkRenderer(); })) {
             return true;
         }
 #endif
@@ -1644,26 +1644,27 @@ bool FFmpegVideoDecoder::tryInitializeNonHwAccelDecoder(PDECODER_PARAMETERS para
 
 bool FFmpegVideoDecoder::initialize(PDECODER_PARAMETERS params)
 {
-    // Inside FFmpegVideoDecoder constructor or initialization block
-    m_TelemetryWorker = new TelemetryWorker();
+    if (!m_TelemetryWorker) {
+        m_TelemetryWorker = new TelemetryWorker();
+    }
 
-    // Access the active computer's address from the current session
     if (Session::get() && Session::get()->getComputer()) {
-        // Get the address as a string ()
         QString hostIp = Session::get()->getComputer()->activeAddress.address();
-
-        // Set the resolved IP on your telemetry worker
         m_TelemetryWorker->setHostAddress(hostIp);
-
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                     "Telemetry: Dynamically resolved Host IP: %s",
                     qPrintable(hostIp));
     } else {
-        // Fallback if session/computer is not yet available
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
                     "Telemetry: Could not resolve host address, using fallback");
         m_TelemetryWorker->setHostAddress("127.0.0.1");
     }
+
+    TelemetryWorker* worker = m_TelemetryWorker;
+    worker->moveToThread(qApp->thread());
+
+    // Now dispatch initAuth() to run on the main thread where the object lives
+    QMetaObject::invokeMethod(worker, "initAuth", Qt::QueuedConnection);
     // Increase log level until the first frame is decoded
     av_log_set_level(AV_LOG_DEBUG);
 
@@ -1923,7 +1924,7 @@ void FFmpegVideoDecoder::decoderThreadProc()
                         }
 
                         if ((hdrMetadata.maxContentLightLevel != 0 || hdrMetadata.maxFrameAverageLightLevel != 0) &&
-                                av_frame_get_side_data(frame, AV_FRAME_DATA_CONTENT_LIGHT_LEVEL) == nullptr) {
+                            av_frame_get_side_data(frame, AV_FRAME_DATA_CONTENT_LIGHT_LEVEL) == nullptr) {
                             auto clm = av_content_light_metadata_create_side_data(frame);
 
                             clm->MaxCLL = hdrMetadata.maxContentLightLevel;

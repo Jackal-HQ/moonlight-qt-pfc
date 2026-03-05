@@ -1,8 +1,3 @@
-#ifndef TELEMETRY_H
-#define TELEMETRY_H
-
-#endif // TELEMETRY_H
-
 #pragma once
 
 #include <QObject>
@@ -13,17 +8,26 @@
 #include <QJsonDocument>
 #include <QUrl>
 #include <QVariantMap>
+#include <QSettings>
 
 class TelemetryWorker : public QObject {
-    Q_OBJECT // This macro is what causes the linker errors if not handled correctly
+    Q_OBJECT
+
 public:
     explicit TelemetryWorker(QObject* parent = nullptr);
     void setHostAddress(QString address);
 
 public slots:
+    void initAuth();
     void sendTelemetry(QVariantMap stats);
+    void checkAndAuthenticate();
 
 private:
+    void showPinDialog(bool registered);
+    void saveToken(const QString& token);
+
     QNetworkAccessManager* m_Nam;
     QString m_HostAddress;
+    QString m_SessionToken;
+    QString m_DeviceId;
 };
