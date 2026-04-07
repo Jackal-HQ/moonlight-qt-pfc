@@ -2,10 +2,10 @@ QT += core quick network quickcontrols2 svg widgets
 CONFIG += c++17
 
 unix:!macx {
-    TARGET = moonlight
+    TARGET = UpSync
 } else {
     # On macOS, this is the name displayed in the global menu bar
-    TARGET = Moonlight
+    TARGET = UpSync
 }
 
 include(../globaldefs.pri)
