@@ -13,13 +13,13 @@
 
 #include <dwmapi.h>
 
-// Define AV1 decoder profiles if not provided by the current Windows SDK version
-#ifndef D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0
+// Define AV1 decoder profiles if not provided by the current Windows SDK version.
+// We can't use #ifndef here because initguid.h causes DEFINE_GUID to emit a definition
+// rather than a declaration, so the symbol always exists after the first inclusion.
+// Instead, guard by SDK version: these were added in the Windows 11 24H2 SDK (10.0.26100).
+#if !defined(NTDDI_WIN11_GE) || (NTDDI_VERSION < NTDDI_WIN11_GE)
 DEFINE_GUID(D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0,
             0xb8be4ccb, 0xcf53, 0x46ba, 0x8d, 0x59, 0xd6, 0xb8, 0xa6, 0xda, 0x5d, 0x2a);
-#endif
-
-#ifndef D3D11_DECODER_PROFILE_AV1_VLD_PROFILE1
 DEFINE_GUID(D3D11_DECODER_PROFILE_AV1_VLD_PROFILE1,
             0x6937d61a, 0x13e2, 0x4d73, 0x9b, 0x74, 0xd7, 0x93, 0xea, 0x8a, 0xc7, 0x8d);
 #endif
