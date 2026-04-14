@@ -1,0 +1,78 @@
+---
+name: Build Installer
+
+on:
+  push:
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+
+# Cancel any in-progress run on the same branch when a new commit is pushed.
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-installer:
+    name: Build Windows Installer (x64)
+    runs-on: windows-2025
+
+    steps:
+      # ------------------------------------------------------------------ #
+      # 1. Source
+      # ------------------------------------------------------------------ #
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          submodules: 'recursive'
+          fetch-depth: 1
+
+      # ------------------------------------------------------------------ #
+      # 2. Qt — x64 MSVC only (installer is x64)
+      #    set-env / add-tools-to-path are disabled because build-arch.bat
+      #    prepends QT_PATH to PATH itself via the env variable below.
+      # ------------------------------------------------------------------ #
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          cache: true
+          set-env: false
+          add-tools-to-path: false
+          version: '6.10.2'
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@9edeb24ae65361fd032a063a0b0148764eff09c5'
+
+      # ------------------------------------------------------------------ #
+      # 3. Compile the application and run windeployqt
+      #    Output: build/deploy-x64-release/  (what UpSync.iss references)
+      # ------------------------------------------------------------------ #
+      - name: Build x64 application
+        shell: cmd
+        env:
+          QT_PATH: ${{ runner.workspace }}\Qt\6.10.2\msvc2022_64\bin
+          CI_VERSION: ${{ github.sha }}
+        run: |
+          set "PATH=%QT_PATH%;%PATH%"
+          scripts\build-arch.bat Release x64
+
+      # ------------------------------------------------------------------ #
+      # 4. Inno Setup compiler
+      # ------------------------------------------------------------------ #
+      - name: Install Inno Setup 6
+        run: choco install innosetup --yes --no-progress
+
+      - name: Compile installer
+        shell: cmd
+        run: |
+          "C:\Program Files (x86)\Inno Setup 6\iscc.exe" installer\UpSync.iss
+
+      # ------------------------------------------------------------------ #
+      # 5. Publish — the .exe is available on the Actions run summary page
+      # ------------------------------------------------------------------ #
+      - name: Upload installer
+        uses: actions/upload-artifact@v5
+        with:
+          name: UpSyncSetup-${{ github.sha }}
+          path: build\installer-x64-release\UpSyncSetup-*.exe
+          if-no-files-found: error
+          compression-level: 0
