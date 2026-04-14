@@ -3,7 +3,7 @@
 ; Requires Inno Setup 6+ from https://jrsoftware.org/isinfo.php
 
 #define AppName      "UpSync"
-#define AppVersion   "6.1.0"
+#define AppVersion   "6.1.1"
 #define AppPublisher "UpSync"
 #define AppExeName   "UpSync.exe"
 #define DeployDir    "..\build\deploy-x64-release"
