@@ -3,7 +3,7 @@
 ; Requires Inno Setup 6+ from https://jrsoftware.org/isinfo.php
 
 #define AppName      "UpSync"
-#define AppVersion   "6.1.1"
+#define AppVersion   "1.0.1"
 #define AppPublisher "UpSync"
 #define AppExeName   "UpSync.exe"
 #define DeployDir    "..\build\deploy-x64-release"
@@ -70,128 +70,139 @@ Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Flags: nowait
 
 [Code]
 // -----------------------------------------------------------------------
-// Custom license acceptance page
-// The three RTF documents are bundled inside the installer and extracted
-// to {tmp} the first time the user opens them.
+// Three sequential in-wizard document pages (EULA → ToS → Privacy Policy).
+// Each page embeds the RTF directly in a scrollable viewer so no external
+// program is launched.  The Next/Accept button is disabled until the user
+// ticks the per-document acceptance checkbox.
 // -----------------------------------------------------------------------
 
 var
-  LicensePage: TWizardPage;
-  ChkAccept:   TNewCheckBox;
+  EulaPage, TosPage, PPPage: TWizardPage;
+  EulaViewer, TosViewer, PPViewer: TRichEditViewer;
+  EulaChk, TosChk, PPChk: TNewCheckBox;
 
-// Extract a bundled RTF (once) and open it in the default viewer.
-procedure OpenDocument(const FileName: String);
+// Re-evaluate whether Next should be enabled for whichever doc page is active.
+procedure SyncNextButton;
 var
-  TmpPath:   String;
-  ErrorCode: Integer;
+  ID: Integer;
+begin
+  ID := WizardForm.CurPageID;
+  if ID = EulaPage.ID then
+    WizardForm.NextButton.Enabled := EulaChk.Checked
+  else if ID = TosPage.ID then
+    WizardForm.NextButton.Enabled := TosChk.Checked
+  else if ID = PPPage.ID then
+    WizardForm.NextButton.Enabled := PPChk.Checked;
+end;
+
+procedure AnyChkClick(Sender: TObject);
+begin
+  SyncNextButton;
+end;
+
+// Load an RTF file into a viewer.  The file must already be extracted.
+procedure LoadRTF(Viewer: TRichEditViewer; const FileName: String);
+var
+  TmpPath: String;
+  Content: AnsiString;
 begin
   TmpPath := ExpandConstant('{tmp}\') + FileName;
   if not FileExists(TmpPath) then
     ExtractTemporaryFile(FileName);
-  ShellExec('open', TmpPath, '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
-end;
-
-// Open the document whose filename is stored in the label's Hint property.
-procedure LinkClick(Sender: TObject);
-begin
-  OpenDocument(TNewStaticText(Sender).Hint);
-end;
-
-// Helper: create a blue underlined clickable label.
-procedure AddLink(Page: TWizardPage; const Caption, URL: String; Top: Integer);
-var
-  Lbl: TNewStaticText;
-begin
-  Lbl          := TNewStaticText.Create(Page);
-  Lbl.Caption  := Caption;
-  Lbl.Hint     := URL;
-  Lbl.Font.Color := clBlue;
-  Lbl.Font.Style := [fsUnderline];
-  Lbl.Cursor   := crHand;
-  Lbl.Left     := 0;
-  Lbl.Top      := Top;
-  Lbl.AutoSize := True;
-  Lbl.OnClick  := @LinkClick;
-  Lbl.Parent   := Page.Surface;
-end;
-
-// Helper: create a wrapped static-text label and return its bottom Y.
-function AddLabel(Page: TWizardPage; const Caption: String; Top: Integer;
-                  Bold: Boolean): Integer;
-var
-  Lbl: TNewStaticText;
-begin
-  Lbl           := TNewStaticText.Create(Page);
-  Lbl.Caption   := Caption;
-  Lbl.Left      := 0;
-  Lbl.Top       := Top;
-  Lbl.Width     := Page.SurfaceWidth;
-  Lbl.WordWrap  := True;
-  if Bold then
-    Lbl.Font.Style := [fsBold];
-  Lbl.Parent    := Page.Surface;  // triggers height calculation
-  Result        := Lbl.Top + Lbl.Height;
-end;
-
-procedure ChkAcceptClick(Sender: TObject);
-begin
-  WizardForm.NextButton.Enabled := ChkAccept.Checked;
+  if LoadStringFromFile(TmpPath, Content) then
+    Viewer.RTFText := String(Content);
 end;
 
 procedure InitializeWizard;
-var
-  Y: Integer;
 begin
-  LicensePage := CreateCustomPage(wpWelcome, 'License Agreement', '');
-  Y := 0;
+  // ── EULA ──────────────────────────────────────────────────────────────
+  EulaPage := CreateCustomPage(wpWelcome,
+    'End User License Agreement',
+    'Read the agreement below.  You must accept it to continue.');
 
-  // "This software is licensed, not sold."
-  Y := AddLabel(LicensePage,
-        'This software is licensed, not sold.',
-        Y, True) + 10;
+  EulaViewer := TRichEditViewer.Create(EulaPage);
+  EulaViewer.Left        := 0;
+  EulaViewer.Top         := 0;
+  EulaViewer.Width       := EulaPage.SurfaceWidth;
+  EulaViewer.Height      := EulaPage.SurfaceHeight - 36;
+  EulaViewer.ScrollBars  := ssVertical;
+  EulaViewer.ReadOnly    := True;
+  EulaViewer.Parent      := EulaPage.Surface;
+  LoadRTF(EulaViewer, 'EULA.rtf');
 
-  // Agreement paragraph
-  Y := AddLabel(LicensePage,
-        'By installing or using RealitySync, you agree to be bound by the ' +
-        'End User License Agreement, Terms of Service, and Privacy Policy ' +
-        'of Preference Consulting Inc.',
-        Y, False) + 8;
+  EulaChk          := TNewCheckBox.Create(EulaPage);
+  EulaChk.Caption  := 'I have read and agree to the End User License Agreement';
+  EulaChk.Left     := 0;
+  EulaChk.Top      := EulaPage.SurfaceHeight - 28;
+  EulaChk.Width    := EulaPage.SurfaceWidth;
+  EulaChk.Height   := 24;
+  EulaChk.Checked  := False;
+  EulaChk.OnClick  := @AnyChkClick;
+  EulaChk.Parent   := EulaPage.Surface;
 
-  // Disclaimer
-  Y := AddLabel(LicensePage,
-        'If you do not agree to these terms, do not install or use this software.',
-        Y, False) + 14;
+  // ── Terms of Service ──────────────────────────────────────────────────
+  TosPage := CreateCustomPage(EulaPage.ID,
+    'Terms of Service',
+    'Read the agreement below.  You must accept it to continue.');
 
-  // "View full documents:" header
-  Y := AddLabel(LicensePage, 'View full documents:', Y, False) + 6;
+  TosViewer := TRichEditViewer.Create(TosPage);
+  TosViewer.Left        := 0;
+  TosViewer.Top         := 0;
+  TosViewer.Width       := TosPage.SurfaceWidth;
+  TosViewer.Height      := TosPage.SurfaceHeight - 36;
+  TosViewer.ScrollBars  := ssVertical;
+  TosViewer.ReadOnly    := True;
+  TosViewer.Parent      := TosPage.Surface;
+  LoadRTF(TosViewer, 'ToS.rtf');
 
-  // Clickable document links — Hint holds the filename extracted to {tmp}
-  AddLink(LicensePage, 'End User License Agreement', 'EULA.rtf', Y);
-  Y := Y + 20;
-  AddLink(LicensePage, 'Terms of Service', 'ToS.rtf', Y);
-  Y := Y + 20;
-  AddLink(LicensePage, 'Privacy Policy',   'PrivacyPolicy.rtf', Y);
-  Y := Y + 26;
+  TosChk          := TNewCheckBox.Create(TosPage);
+  TosChk.Caption  := 'I have read and agree to the Terms of Service';
+  TosChk.Left     := 0;
+  TosChk.Top      := TosPage.SurfaceHeight - 28;
+  TosChk.Width    := TosPage.SurfaceWidth;
+  TosChk.Height   := 24;
+  TosChk.Checked  := False;
+  TosChk.OnClick  := @AnyChkClick;
+  TosChk.Parent   := TosPage.Surface;
 
-  // Acceptance checkbox — gates the Next/Accept button
-  ChkAccept          := TNewCheckBox.Create(LicensePage);
-  ChkAccept.Caption  := 'I agree to the End User License Agreement, Terms of Service, and Privacy Policy';
-  ChkAccept.Left     := 0;
-  ChkAccept.Top      := Y;
-  ChkAccept.Width    := LicensePage.SurfaceWidth;
-  ChkAccept.Height   := 32;
-  ChkAccept.Checked  := False;
-  ChkAccept.OnClick  := @ChkAcceptClick;
-  ChkAccept.Parent   := LicensePage.Surface;
+  // ── Privacy Policy ────────────────────────────────────────────────────
+  PPPage := CreateCustomPage(TosPage.ID,
+    'Privacy Policy',
+    'Read the agreement below.  You must accept it to continue.');
+
+  PPViewer := TRichEditViewer.Create(PPPage);
+  PPViewer.Left        := 0;
+  PPViewer.Top         := 0;
+  PPViewer.Width       := PPPage.SurfaceWidth;
+  PPViewer.Height      := PPPage.SurfaceHeight - 36;
+  PPViewer.ScrollBars  := ssVertical;
+  PPViewer.ReadOnly    := True;
+  PPViewer.Parent      := PPPage.Surface;
+  LoadRTF(PPViewer, 'PrivacyPolicy.rtf');
+
+  PPChk          := TNewCheckBox.Create(PPPage);
+  PPChk.Caption  := 'I have read and agree to the Privacy Policy';
+  PPChk.Left     := 0;
+  PPChk.Top      := PPPage.SurfaceHeight - 28;
+  PPChk.Width    := PPPage.SurfaceWidth;
+  PPChk.Height   := 24;
+  PPChk.Checked  := False;
+  PPChk.OnClick  := @AnyChkClick;
+  PPChk.Parent   := PPPage.Surface;
 end;
 
-// Relabel Next→"Accept and Continue" on the license page; restore elsewhere.
+// Relabel Next → "Accept" on each doc page; restore the default elsewhere.
 procedure CurPageChanged(CurPageID: Integer);
+var
+  OnDocPage: Boolean;
 begin
-  if CurPageID = LicensePage.ID then
+  OnDocPage := (CurPageID = EulaPage.ID) or
+               (CurPageID = TosPage.ID)  or
+               (CurPageID = PPPage.ID);
+  if OnDocPage then
   begin
-    WizardForm.NextButton.Caption := 'Accept and Continue';
-    WizardForm.NextButton.Enabled := ChkAccept.Checked;
+    WizardForm.NextButton.Caption := 'Accept';
+    SyncNextButton;
   end
   else
   begin
@@ -200,17 +211,17 @@ begin
   end;
 end;
 
-// Block advance unless the checkbox is ticked.
+// Failsafe: block advance if the checkbox is somehow still unchecked.
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
-  if CurPageID = LicensePage.ID then
-  begin
-    if not ChkAccept.Checked then
-    begin
-      MsgBox('You must agree to the license terms before continuing.',
-             mbError, MB_OK);
-      Result := False;
-    end;
-  end;
+  if (CurPageID = EulaPage.ID) and not EulaChk.Checked then
+    Result := False
+  else if (CurPageID = TosPage.ID) and not TosChk.Checked then
+    Result := False
+  else if (CurPageID = PPPage.ID) and not PPChk.Checked then
+    Result := False;
+
+  if not Result then
+    MsgBox('You must accept this agreement to continue.', mbError, MB_OK);
 end;
